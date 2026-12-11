@@ -40,7 +40,7 @@ jobs:
       run: |
         npm ci --prefer-offline --no-audit --no-fund
         npx tsc --noEmit
-        npx vitest run
+        LARAVEL_BYPASS_ENV_CHECK=1 npx vitest run
         npm run build
 
     # 3. Sincronizar archivos a Hostgator vía SCP (Excluyendo desarrollo, docs y secretos)
