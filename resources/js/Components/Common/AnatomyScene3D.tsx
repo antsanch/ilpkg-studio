@@ -18,6 +18,7 @@ interface AnatomyScene3DProps {
     meshStates: Record<string, MeshVisualState>;
     selectedMeshNames?: string[];
     showWireframe?: boolean;
+    showProceduralFallback?: boolean;
     activeAnimation?: { clipName: string; localTime: number; loop: boolean } | null;
     onStructuresDetected?: (names: string[], animations: string[]) => void;
     onMeshClick?: (meshName: string, multiSelect: boolean) => void;
@@ -32,6 +33,7 @@ export const AnatomyScene3D: React.FC<AnatomyScene3DProps> = ({
     meshStates,
     selectedMeshNames = [],
     showWireframe = false,
+    showProceduralFallback = false,
     activeAnimation = null,
     onStructuresDetected,
     onMeshClick,
@@ -43,7 +45,9 @@ export const AnatomyScene3D: React.FC<AnatomyScene3DProps> = ({
         if (!modelBlobUrl) {
             setGltf(null);
             mixerRef.current = null;
-            onStructuresDetected?.(PROCEDURAL_NAMES, []);
+            if (showProceduralFallback) {
+                onStructuresDetected?.(PROCEDURAL_NAMES, []);
+            }
             return;
         }
 
@@ -146,6 +150,10 @@ export const AnatomyScene3D: React.FC<AnatomyScene3DProps> = ({
                 }}
             />
         );
+    }
+
+    if (!showProceduralFallback) {
+        return null;
     }
 
     const selectedSet = new Set(selectedMeshNames);

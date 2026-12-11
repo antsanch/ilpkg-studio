@@ -78,6 +78,7 @@ function CameraSyncController({
 
 export const Viewport3D: React.FC = () => {
     const {
+        manifest,
         showGrid,
         showAxes,
         showWireframe,
@@ -242,6 +243,33 @@ export const Viewport3D: React.FC = () => {
 
             <DynamicSlideOverlay currentSlide={activeSlidePayload} />
 
+            {!modelBlobUrl && loadedStructures.length === 0 && (
+                <Box
+                    sx={{
+                        position: 'absolute',
+                        top: '50%',
+                        left: '50%',
+                        transform: 'translate(-50%, -50%)',
+                        zIndex: 8,
+                        pointerEvents: 'none',
+                        textAlign: 'center',
+                    }}
+                >
+                    <Chip
+                        label={
+                            manifest
+                                ? 'Proyecto vacío — Importa un Modelo 3D (.glb/.gltf) en Medios & 3D'
+                                : 'Sin proyecto abierto — Pulsa Nuevo, Abrir o Demo'
+                        }
+                        sx={{
+                            bgcolor: 'rgba(14, 17, 23, 0.82)',
+                            border: '1px solid rgba(255,255,255,0.12)',
+                            color: 'text.secondary',
+                        }}
+                    />
+                </Box>
+            )}
+
             <Canvas camera={{ position: [0.0, 1.2, 4.5], fov: 45 }} gl={{ antialias: true, alpha: true }}>
                 <color attach="background" args={['#08090c']} />
                 <ambientLight intensity={0.8} />
@@ -259,7 +287,7 @@ export const Viewport3D: React.FC = () => {
                     showWireframe={showWireframe}
                     activeAnimation={activeAnimation}
                     onStructuresDetected={(names, anims) => {
-                        if (loadedStructures.length === 0) {
+                        if (names.length > 0 && loadedStructures.length === 0) {
                             setLoadedStructures(names);
                         }
                         if (anims.length > 0) {
