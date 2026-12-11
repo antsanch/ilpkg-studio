@@ -20,6 +20,16 @@ class InteractiveLesson extends Model
         'title',
         'description',
         'current_release_id',
+        'manifest_draft',
+        'lesson_draft',
+        'draft_package_path',
+        'draft_saved_at',
+    ];
+
+    protected $casts = [
+        'manifest_draft' => 'array',
+        'lesson_draft'   => 'array',
+        'draft_saved_at' => 'datetime',
     ];
 
     public function releases(): HasMany

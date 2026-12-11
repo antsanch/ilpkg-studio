@@ -26,7 +26,13 @@ import NoteAddIcon from '@mui/icons-material/NoteAdd';
 import CloseIcon from '@mui/icons-material/Close';
 import MicIcon from '@mui/icons-material/Mic';
 import CollectionsIcon from '@mui/icons-material/Collections';
-import { useStudioStore } from '../../Stores/useStudioStore';
+import CloudDoneIcon from '@mui/icons-material/CloudDone';
+import CloudSyncIcon from '@mui/icons-material/CloudSync';
+import CloudOffIcon from '@mui/icons-material/CloudOff';
+import CloudQueueIcon from '@mui/icons-material/CloudQueue';
+import axios from 'axios';
+import { NewProjectOptions, useStudioStore } from '../../Stores/useStudioStore';
+import { useCloudAutosave } from '../../Hooks/useCloudAutosave';
 import { IlpkgPacker } from '../../Services/IlpkgPacker';
 import { ValidationDialog } from './ValidationDialog';
 import { NewProjectDialog } from './NewProjectDialog';
@@ -34,6 +40,7 @@ import { ConfirmActionDialog } from '../Common/ConfirmActionDialog';
 import { AudioClipsDrawer } from './Audio/AudioClipsDrawer';
 import { MediaLibraryDrawer } from './Media/MediaLibraryDrawer';
 import { PublishReleaseDialog } from './PublishReleaseDialog';
+import { CloudProjectsDialog } from './CloudProjectsDialog';
 
 interface TopBarProps {
     lessonId?: string;
@@ -47,10 +54,16 @@ export const TopBar: React.FC<TopBarProps> = ({ lessonId, canPublish = true }) =
     const [audioDrawerOpen, setAudioDrawerOpen] = useState(false);
     const [mediaDrawerOpen, setMediaDrawerOpen] = useState(false);
     const [publishOpen, setPublishOpen] = useState(false);
+    const [cloudProjectsOpen, setCloudProjectsOpen] = useState(false);
     const [confirmAction, setConfirmAction] = useState<'new' | 'close' | null>(null);
     const [isExporting, setIsExporting] = useState(false);
 
+    const { saveNow } = useCloudAutosave();
+
     const {
+        currentLessonId,
+        cloudSaveStatus,
+        lastSavedAt,
         manifest,
         lesson,
         isDirty,
@@ -64,6 +77,9 @@ export const TopBar: React.FC<TopBarProps> = ({ lessonId, canPublish = true }) =
         loadPackageData,
         createNewProject,
         closeProject,
+        setCurrentLessonId,
+        setCloudSaveState,
+        setIsDirty,
         audioBlobUrl,
         masterAudioBlob,
         audioClips,
@@ -73,6 +89,32 @@ export const TopBar: React.FC<TopBarProps> = ({ lessonId, canPublish = true }) =
     } = useStudioStore();
 
     const validation = validatePackage();
+
+    const handleCreateProject = async (opts: NewProjectOptions) => {
+        createNewProject(opts);
+        const state = useStudioStore.getState();
+        if (!state.manifest || !state.lesson) return;
+        setCloudSaveState('saving');
+        try {
+            const uniqueSlug = `${state.manifest.metadata.slug}-${Date.now().toString(36)}`;
+            const createRes = await axios.post('/api/lessons', {
+                title: state.manifest.metadata.title,
+                slug: uniqueSlug,
+                description: state.manifest.metadata.description || '',
+            });
+            const newId = createRes.data.id;
+            setCurrentLessonId(newId);
+            const draftRes = await axios.post(`/api/lessons/${newId}/draft`, {
+                title: state.manifest.metadata.title,
+                manifest: state.manifest,
+                lesson: state.lesson,
+            });
+            setCloudSaveState('saved', draftRes.data.draft_saved_at);
+            setIsDirty(false);
+        } catch {
+            setCloudSaveState('error');
+        }
+    };
 
     const handleLoadDemo = async () => {
         try {
@@ -160,9 +202,31 @@ export const TopBar: React.FC<TopBarProps> = ({ lessonId, canPublish = true }) =
                         </Typography>
                     </Box>
 
-                    <Typography variant="body2" noWrap sx={{ color: 'text.secondary', borderLeft: '1px solid rgba(255,255,255,0.1)', pl: 1.5, maxWidth: 200 }}>
+                    <Typography variant="body2" noWrap sx={{ color: 'text.secondary', borderLeft: '1px solid rgba(255,255,255,0.1)', pl: 1.5, maxWidth: 160 }}>
                         {manifest?.metadata?.title || 'Sin Proyecto'}
                     </Typography>
+
+                    {manifest && (
+                        <Tooltip title={currentLessonId ? 'Clic para guardar borrador en la nube ahora' : 'Clic para vincular y guardar en la nube'}>
+                            <Chip
+                                size="small"
+                                icon={
+                                    cloudSaveStatus === 'saving' ? <CloudSyncIcon /> :
+                                        cloudSaveStatus === 'error' ? <CloudOffIcon /> : <CloudDoneIcon />
+                                }
+                                label={
+                                    cloudSaveStatus === 'saving' ? 'Guardando...' :
+                                        cloudSaveStatus === 'error' ? 'Error nube' :
+                                            cloudSaveStatus === 'saved' && lastSavedAt ? `Nube ${new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` :
+                                                currentLessonId ? 'Nube lista' : 'Solo local'
+                                }
+                                color={cloudSaveStatus === 'error' ? 'error' : cloudSaveStatus === 'saved' ? 'success' : 'default'}
+                                variant="outlined"
+                                onClick={() => saveNow()}
+                                sx={{ height: 22, fontSize: '0.68rem', cursor: 'pointer' }}
+                            />
+                        </Tooltip>
+                    )}
                 </Box>
 
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -245,6 +309,16 @@ export const TopBar: React.FC<TopBarProps> = ({ lessonId, canPublish = true }) =
                     <Button
                         size="small"
                         variant="outlined"
+                        startIcon={<CloudQueueIcon />}
+                        onClick={() => setCloudProjectsOpen(true)}
+                        sx={{ height: 28, fontSize: '0.72rem', textTransform: 'none' }}
+                    >
+                        Proyectos
+                    </Button>
+
+                    <Button
+                        size="small"
+                        variant="outlined"
                         startIcon={<FolderOpenIcon />}
                         onClick={() => fileInputRef.current?.click()}
                         sx={{ height: 28, fontSize: '0.72rem', textTransform: 'none' }}
@@ -299,10 +373,11 @@ export const TopBar: React.FC<TopBarProps> = ({ lessonId, canPublish = true }) =
             </Toolbar>
 
             <ValidationDialog open={validationModalOpen} onClose={() => setValidationModalOpen(false)} errors={validation.errors} />
-            <NewProjectDialog open={newProjectOpen} onClose={() => setNewProjectOpen(false)} onCreate={(opts) => createNewProject(opts)} />
+            <NewProjectDialog open={newProjectOpen} onClose={() => setNewProjectOpen(false)} onCreate={handleCreateProject} />
             <AudioClipsDrawer open={audioDrawerOpen} onClose={() => setAudioDrawerOpen(false)} />
             <MediaLibraryDrawer open={mediaDrawerOpen} onClose={() => setMediaDrawerOpen(false)} />
-            <PublishReleaseDialog open={publishOpen} lessonId={lessonId} onClose={() => setPublishOpen(false)} />
+            <CloudProjectsDialog open={cloudProjectsOpen} onClose={() => setCloudProjectsOpen(false)} />
+            <PublishReleaseDialog open={publishOpen} lessonId={currentLessonId || lessonId} onClose={() => setPublishOpen(false)} />
 
             <ConfirmActionDialog
                 open={confirmAction !== null}

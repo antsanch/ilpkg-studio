@@ -26,6 +26,7 @@ Route::prefix('api/lessons')->group(function () {
     Route::post('/', [LessonController::class, 'store'])->name('api.lessons.store');
     Route::get('/{lesson}', [LessonController::class, 'show'])->name('api.lessons.show');
     Route::put('/{lesson}', [LessonController::class, 'update'])->name('api.lessons.update');
+    Route::post('/{lesson}/draft', [LessonController::class, 'saveDraft'])->name('api.lessons.draft');
     Route::delete('/{lesson}', [LessonController::class, 'destroy'])->name('api.lessons.destroy');
 });
 

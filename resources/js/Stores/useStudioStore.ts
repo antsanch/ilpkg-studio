@@ -38,7 +38,10 @@ export interface NewProjectOptions {
     durationSeconds?: number;
 }
 
+export type CloudSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
 export interface PackageExtras {
+    lessonId?: string | null;
     audioClips?: AudioClipItem[];
     masterAudioBlob?: Blob | null;
     modelFileBlob?: Blob | null;
@@ -65,6 +68,10 @@ export interface ValidationResult {
 
 export interface StudioState {
     // 1. Estado del Proyecto
+    currentLessonId: string | null;
+    cloudSaveStatus: CloudSaveStatus;
+    lastSavedAt: string | null;
+    binaryVersion: number;
     manifest: IlpkgManifest | null;
     lesson: IlpkgLesson | null;
     audioBlobUrl: string | null;
@@ -115,6 +122,8 @@ export interface StudioState {
     setManifest: (manifest: IlpkgManifest) => void;
     setLesson: (lesson: IlpkgLesson) => void;
     setIsDirty: (dirty: boolean) => void;
+    setCurrentLessonId: (id: string | null) => void;
+    setCloudSaveState: (status: CloudSaveStatus, lastSavedAt?: string | null) => void;
 
     // Acciones de Activos Multimedia y 3D
     setMasterAudio: (blob: Blob | null, url: string | null, durationSeconds?: number, clips?: AudioClipItem[]) => void;
@@ -172,6 +181,10 @@ export interface StudioState {
 }
 
 export const useStudioStore = create<StudioState>((set, get) => ({
+    currentLessonId: null,
+    cloudSaveStatus: 'idle',
+    lastSavedAt: null,
+    binaryVersion: 0,
     manifest: null,
     lesson: null,
     audioBlobUrl: null,
@@ -220,6 +233,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         });
 
         set({
+            ...(extras?.lessonId !== undefined ? { currentLessonId: extras.lessonId } : {}),
+            cloudSaveStatus: extras?.lessonId ? 'saved' : 'idle',
+            binaryVersion: 0,
             manifest,
             lesson,
             audioBlobUrl: audioUrl || null,
@@ -315,6 +331,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         };
 
         set({
+            currentLessonId: null,
+            cloudSaveStatus: 'idle',
+            lastSavedAt: null,
+            binaryVersion: 0,
             manifest: newManifest,
             lesson: newLesson,
             audioBlobUrl: null,
@@ -354,6 +374,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         });
 
         set({
+            currentLessonId: null,
+            cloudSaveStatus: 'idle',
+            lastSavedAt: null,
+            binaryVersion: 0,
             manifest: null,
             lesson: null,
             audioBlobUrl: null,
@@ -380,9 +404,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     setManifest: (manifest) => set({ manifest, isDirty: true }),
     setLesson: (lesson) => set({ lesson, isDirty: true }),
     setIsDirty: (isDirty) => set({ isDirty }),
+    setCurrentLessonId: (currentLessonId) => set({ currentLessonId }),
+    setCloudSaveState: (cloudSaveStatus, lastSavedAt) =>
+        set((state) => ({
+            cloudSaveStatus,
+            lastSavedAt: lastSavedAt !== undefined ? lastSavedAt : state.lastSavedAt,
+        })),
 
     setMasterAudio: (blob, url, durationSeconds, clips) => {
-        const { audioBlobUrl, manifest, lesson, duration: prevDuration } = get();
+        const { audioBlobUrl, manifest, lesson, duration: prevDuration, binaryVersion } = get();
         if (audioBlobUrl && audioBlobUrl !== url) {
             try { URL.revokeObjectURL(audioBlobUrl); } catch (_) {}
         }
@@ -405,6 +435,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             masterAudioBlob: blob,
             audioBlobUrl: url,
             duration: nextDuration,
+            binaryVersion: binaryVersion + 1,
             ...(clips ? { audioClips: clips } : {}),
             manifest: manifest
                 ? {
@@ -432,10 +463,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         });
     },
 
-    setAudioClips: (audioClips) => set({ audioClips, isDirty: true }),
+    setAudioClips: (audioClips) => set((s) => ({ audioClips, binaryVersion: s.binaryVersion + 1, isDirty: true })),
 
     setModelAsset: (blob, url, structures = [], animations = []) => {
-        const { modelBlobUrl, manifest } = get();
+        const { modelBlobUrl, manifest, binaryVersion } = get();
         if (modelBlobUrl && modelBlobUrl !== url) {
             try { URL.revokeObjectURL(modelBlobUrl); } catch (_) {}
         }
@@ -450,6 +481,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             loadedStructures: structures,
             modelAnimations: animations,
             meshStates: nextMeshStates,
+            binaryVersion: binaryVersion + 1,
             manifest: manifest
                 ? {
                       ...manifest,
@@ -473,7 +505,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     },
 
     addSlideAssets: (items) => {
-        const { slideAssets, manifest } = get();
+        const { slideAssets, manifest, binaryVersion } = get();
         const nextSlides = { ...slideAssets };
         items.forEach((item) => {
             nextSlides[item.id] = item;
@@ -490,6 +522,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
         set({
             slideAssets: nextSlides,
+            binaryVersion: binaryVersion + 1,
             manifest: manifest
                 ? { ...manifest, assets: { ...manifest.assets, staticSlides } }
                 : null,
@@ -498,7 +531,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     },
 
     removeSlideAsset: (id) => {
-        const { slideAssets, manifest } = get();
+        const { slideAssets, manifest, binaryVersion } = get();
         const target = slideAssets[id];
         if (target) {
             try { URL.revokeObjectURL(target.url); } catch (_) {}
@@ -517,6 +550,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
         set({
             slideAssets: nextSlides,
+            binaryVersion: binaryVersion + 1,
             manifest: manifest
                 ? { ...manifest, assets: { ...manifest.assets, staticSlides } }
                 : null,

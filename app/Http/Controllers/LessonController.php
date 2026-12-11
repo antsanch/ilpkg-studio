@@ -6,6 +6,7 @@ use App\Models\InteractiveLesson;
 use App\Services\VersionHistoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class LessonController extends Controller
 {
@@ -99,6 +100,56 @@ class LessonController extends Controller
 
         return response()->json([
             'message' => 'Lección despublicada del catálogo activo (lápida preservada para auditoría).',
+        ]);
+    }
+
+    /**
+     * Auto-guardar borrador (JSON + paquete .ilpkg opcional) en la nube.
+     */
+    public function saveDraft(Request $request, InteractiveLesson $lesson): JsonResponse
+    {
+        $canEdit = $request->user()?->can('lessons.edit.content')
+            || $request->user()?->can('lessons.edit.timeline')
+            || $request->user()?->can('lessons.create');
+
+        abort_unless($canEdit, 403, 'No autorizado para guardar borradores.');
+
+        $request->validate([
+            'title'        => ['nullable', 'string', 'max:255'],
+            'manifest'     => ['required'],
+            'lesson'       => ['required'],
+            'package_file' => ['nullable', 'file', 'max:512000'],
+        ]);
+
+        $manifestData = is_string($request->input('manifest'))
+            ? json_decode($request->input('manifest'), true)
+            : $request->input('manifest');
+        $lessonData = is_string($request->input('lesson'))
+            ? json_decode($request->input('lesson'), true)
+            : $request->input('lesson');
+
+        $draftPackagePath = $lesson->draft_package_path;
+        if ($request->hasFile('package_file')) {
+            $file = $request->file('package_file');
+            $draftPackagePath = Storage::disk('public')->putFileAs(
+                'drafts',
+                $file,
+                "{$lesson->id}.ilpkg"
+            );
+        }
+
+        $lesson->update([
+            'title'              => $request->input('title') ?: $lesson->title,
+            'manifest_draft'     => $manifestData,
+            'lesson_draft'       => $lessonData,
+            'draft_package_path' => $draftPackagePath,
+            'draft_saved_at'     => now(),
+        ]);
+
+        return response()->json([
+            'id'                 => $lesson->id,
+            'draft_package_path' => $lesson->draft_package_path,
+            'draft_saved_at'     => $lesson->draft_saved_at?->toIso8601String(),
         ]);
     }
 }

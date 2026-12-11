@@ -72,7 +72,7 @@ jobs:
           $PHP_BIN artisan down --retry=60 || true
 
           # Estructura básica de carpetas y permisos (incluye packages, slides y temp)
-          mkdir -p storage/app/public/packages storage/app/public/slides storage/app/temp storage/framework/{cache,sessions,views} storage/logs
+          mkdir -p storage/app/public/packages storage/app/public/slides storage/app/public/drafts storage/app/temp storage/framework/{cache,sessions,views} storage/logs
           chmod -R 775 storage bootstrap/cache
 
           # Localizar Composer

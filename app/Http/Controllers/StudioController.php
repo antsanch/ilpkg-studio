@@ -49,26 +49,22 @@ class StudioController extends Controller
         abort_unless($currentUser?->can('lessons.edit.timeline') || $currentUser?->can('lessons.create'), 403);
 
         $lessonData = null;
-        if ($lesson && $lesson->exists) {
-            $lesson->load(['currentRelease', 'releases']);
+        $targetLesson = ($lesson && $lesson->exists)
+            ? $lesson->load(['currentRelease', 'releases'])
+            : InteractiveLesson::with(['currentRelease'])->first();
+
+        if ($targetLesson) {
             $lessonData = [
-                'id' => $lesson->id,
-                'title' => $lesson->title,
-                'slug' => $lesson->slug,
-                'description' => $lesson->description,
-                'current_release' => $lesson->currentRelease,
+                'id'                 => $targetLesson->id,
+                'title'              => $targetLesson->title,
+                'slug'               => $targetLesson->slug,
+                'description'        => $targetLesson->description,
+                'current_release'    => $targetLesson->currentRelease,
+                'manifest_draft'     => $targetLesson->manifest_draft,
+                'lesson_draft'       => $targetLesson->lesson_draft,
+                'draft_package_path' => $targetLesson->draft_package_path,
+                'draft_saved_at'     => $targetLesson->draft_saved_at?->toIso8601String(),
             ];
-        } else {
-            $defaultLesson = InteractiveLesson::with(['currentRelease'])->first();
-            if ($defaultLesson) {
-                $lessonData = [
-                    'id' => $defaultLesson->id,
-                    'title' => $defaultLesson->title,
-                    'slug' => $defaultLesson->slug,
-                    'description' => $defaultLesson->description,
-                    'current_release' => $defaultLesson->currentRelease,
-                ];
-            }
         }
 
         return Inertia::render('Studio/ILPKGStudio', [

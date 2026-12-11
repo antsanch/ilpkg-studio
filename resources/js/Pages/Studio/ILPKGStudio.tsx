@@ -29,26 +29,67 @@ export default function ILPKGStudio({ initialLesson, userPermissions }: ILPKGStu
 
     const hasInitializedRef = useRef(false);
 
-    // Cargar automáticamente el paquete demo únicamente al montar por primera vez si no hay datos
+    // Cargar automáticamente el borrador en nube si existe, o el paquete demo al montar
     useEffect(() => {
         let isMounted = true;
         if (!hasInitializedRef.current && !manifest) {
             hasInitializedRef.current = true;
-            IlpkgPacker.loadDefaultDemo().then((pkg) => {
+
+            const loadInitial = async () => {
+                if (initialLesson?.draft_package_path) {
+                    try {
+                        const res = await fetch(`/storage/${initialLesson.draft_package_path}`);
+                        if (res.ok) {
+                            const pkg = await IlpkgPacker.extractPackage(await res.blob());
+                            if (isMounted) {
+                                loadPackageData(
+                                    initialLesson.manifest_draft || pkg.manifest,
+                                    initialLesson.lesson_draft || pkg.lesson,
+                                    pkg.audioBlobUrl,
+                                    pkg.modelBlobUrl,
+                                    {
+                                        lessonId: initialLesson.id,
+                                        audioClips: pkg.audioClips,
+                                        masterAudioBlob: pkg.audioBlob,
+                                        modelFileBlob: pkg.modelBlob,
+                                        slideAssets: pkg.slideAssets,
+                                    }
+                                );
+                                return;
+                            }
+                        }
+                    } catch {
+                        // Fallback a demo
+                    }
+                }
+
+                if (initialLesson?.manifest_draft && initialLesson?.lesson_draft) {
+                    if (isMounted) {
+                        loadPackageData(initialLesson.manifest_draft, initialLesson.lesson_draft, undefined, undefined, {
+                            lessonId: initialLesson.id,
+                        });
+                        return;
+                    }
+                }
+
+                const pkg = await IlpkgPacker.loadDefaultDemo();
                 if (isMounted && pkg) {
                     loadPackageData(pkg.manifest, pkg.lesson, pkg.audioBlobUrl, pkg.modelBlobUrl, {
+                        lessonId: initialLesson?.id || null,
                         audioClips: pkg.audioClips,
                         masterAudioBlob: pkg.audioBlob,
                         modelFileBlob: pkg.modelBlob,
                         slideAssets: pkg.slideAssets,
                     });
                 }
-            });
+            };
+
+            loadInitial();
         }
         return () => {
             isMounted = false;
         };
-    }, [manifest, loadPackageData]);
+    }, [manifest, loadPackageData, initialLesson]);
 
     return (
         <ThemeProvider theme={studioTheme}>
