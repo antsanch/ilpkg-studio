@@ -281,6 +281,7 @@ export const Viewport3D: React.FC = () => {
                 {showAxes && <axesHelper args={[2]} />}
 
                 <AnatomyScene3D
+                    key={modelBlobUrl || 'empty'}
                     modelBlobUrl={modelBlobUrl}
                     meshStates={effectiveMeshStates}
                     selectedMeshNames={selectedMeshNames}

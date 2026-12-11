@@ -137,7 +137,11 @@ export const AnatomyScene3D: React.FC<AnatomyScene3DProps> = ({
         mixerRef.current.setTime(t);
     }, [gltf, activeAnimation?.clipName, activeAnimation?.localTime, activeAnimation?.loop]);
 
-    if (gltf) {
+    if (!modelBlobUrl && !showProceduralFallback) {
+        return null;
+    }
+
+    if (gltf && modelBlobUrl) {
         return (
             <primitive
                 object={gltf.scene}
