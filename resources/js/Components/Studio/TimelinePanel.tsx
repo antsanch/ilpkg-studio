@@ -35,16 +35,39 @@ export const TimelinePanel: React.FC = () => {
         setActiveEditorMode
     } = useStudioStore();
 
-    // Sincronización del Audio Maestro con el Store
+    // Sincronización del Audio Maestro con el Store (con reloj fallback si aún no hay audio)
     useEffect(() => {
-        if (!audioRef.current) return;
-        if (isPlaying) {
-            audioRef.current.playbackRate = playbackRate;
-            audioRef.current.play().catch(() => {});
-        } else {
-            audioRef.current.pause();
+        if (audioBlobUrl && audioRef.current) {
+            if (isPlaying) {
+                audioRef.current.playbackRate = playbackRate;
+                audioRef.current.play().catch(() => {});
+            } else {
+                audioRef.current.pause();
+            }
+            return;
         }
-    }, [isPlaying, playbackRate]);
+
+        if (!isPlaying) return;
+        let lastTs = performance.now();
+        let rafId = 0;
+
+        const tick = (now: number) => {
+            const dt = ((now - lastTs) / 1000) * playbackRate;
+            lastTs = now;
+            const prev = useStudioStore.getState().currentTime;
+            const next = prev + dt;
+            if (next >= duration) {
+                setCurrentTime(duration);
+                setIsPlaying(false);
+                return;
+            }
+            setCurrentTime(next);
+            rafId = requestAnimationFrame(tick);
+        };
+
+        rafId = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(rafId);
+    }, [isPlaying, playbackRate, audioBlobUrl, duration, setCurrentTime, setIsPlaying]);
 
     const handleTimeUpdate = () => {
         if (audioRef.current) {
@@ -133,7 +156,7 @@ export const TimelinePanel: React.FC = () => {
         <Paper
             elevation={0}
             sx={{
-                height: 220,
+                height: 248,
                 width: '100%',
                 display: 'flex',
                 flexDirection: 'column',
@@ -144,14 +167,16 @@ export const TimelinePanel: React.FC = () => {
             }}
         >
             {/* Audio nativo para sincronía del Master Clock */}
-            <audio
-                ref={audioRef}
-                src={audioBlobUrl || '/audio/dummy.wav'}
-                onTimeUpdate={handleTimeUpdate}
-                onEnded={() => setIsPlaying(false)}
-            >
-                <track kind="captions" />
-            </audio>
+            {audioBlobUrl && (
+                <audio
+                    ref={audioRef}
+                    src={audioBlobUrl}
+                    onTimeUpdate={handleTimeUpdate}
+                    onEnded={() => setIsPlaying(false)}
+                >
+                    <track kind="captions" />
+                </audio>
+            )}
 
             {/* Barra Superior de Transporte y Reloj */}
             <TimelineTransport
@@ -218,6 +243,7 @@ export const TimelinePanel: React.FC = () => {
                             totalWidth={totalWidth}
                             zoomLevel={zoomLevel}
                             lesson={lesson}
+                            audioBlobUrl={audioBlobUrl}
                             selectedEventId={selectedEventId}
                             selectedCheckpointId={selectedCheckpointId}
                             currentTime={currentTime}

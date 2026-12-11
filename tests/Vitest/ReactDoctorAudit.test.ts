@@ -8,7 +8,7 @@ describe('React Doctor Component Health & Architecture Audit', () => {
 
     function getAllFiles(dir: string, fileList: string[] = []): string[] {
         const files = fs.readdirSync(dir);
-        files.forEach((file) => {
+        files.forEach((file: string) => {
             const filePath = path.join(dir, file);
             if (fs.statSync(filePath).isDirectory()) {
                 getAllFiles(filePath, fileList);
@@ -69,7 +69,7 @@ describe('React Doctor Component Health & Architecture Audit', () => {
 
     it('ARQUITECTURA DE 5 CUADRANTES: confirma que ILPKGStudio ensambla TopBar, Outliner, Viewport, Inspector y Timeline', () => {
         const studioPage = fs.readFileSync(path.join(pagesDir, 'Studio/ILPKGStudio.tsx'), 'utf-8');
-        expect(studioPage).toContain('<TopBar />');
+        expect(studioPage).toContain('<TopBar');
         expect(studioPage).toContain('<OutlinerPanel />');
         expect(studioPage).toContain('<Viewport3D />');
         expect(studioPage).toContain('<PropertyInspector />');

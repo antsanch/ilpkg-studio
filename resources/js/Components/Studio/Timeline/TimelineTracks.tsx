@@ -1,10 +1,12 @@
 import React from 'react';
 import { Box, Typography } from '@mui/material';
+import { AudioWaveformCanvas } from './AudioWaveformCanvas';
 
 interface TimelineTracksProps {
     totalWidth: number;
     zoomLevel: number;
     lesson: any;
+    audioBlobUrl?: string | null;
     selectedEventId: string | null;
     selectedCheckpointId: string | null;
     currentTime: number;
@@ -16,6 +18,7 @@ export const TimelineTracks: React.FC<TimelineTracksProps> = ({
     totalWidth,
     zoomLevel,
     lesson,
+    audioBlobUrl = null,
     selectedEventId,
     selectedCheckpointId,
     currentTime,
@@ -24,20 +27,9 @@ export const TimelineTracks: React.FC<TimelineTracksProps> = ({
 }) => {
     return (
         <>
-            {/* Pista 1: Master Audio Waveform Visualizador Simulado / Ondas */}
+            {/* Pista 1: Master Audio Waveform en Canvas */}
             <Box sx={{ height: 32, borderBottom: '1px solid rgba(255,255,255,0.06)', position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <svg width={totalWidth} height="28" style={{ opacity: 0.7 }}>
-                    <path
-                        d={Array.from({ length: Math.floor(totalWidth / 4) }).map((_, i) => {
-                            const x = i * 4;
-                            const t = x / zoomLevel;
-                            const amp = [12, 13, 14].includes(Math.floor(t) % 15) ? 2 : (8 + Math.sin(t * 3) * 6);
-                            return `M ${x} ${14 - amp} L ${x} ${14 + amp}`;
-                        }).join(' ')}
-                        stroke="#38bdf8"
-                        strokeWidth="2"
-                    />
-                </svg>
+                <AudioWaveformCanvas audioBlobUrl={audioBlobUrl} totalWidth={totalWidth} height={28} />
             </Box>
 
             {/* Pista 2: Pista de Cámara */}
@@ -129,14 +121,49 @@ export const TimelineTracks: React.FC<TimelineTracksProps> = ({
                             }}
                         >
                             <Typography variant="caption" noWrap sx={{ fontSize: '0.6rem', color: '#fff' }}>
-                                Slide
+                                {evt.payload?.title || 'Slide'}
                             </Typography>
                         </Box>
                     );
                 })}
             </Box>
 
-            {/* Pista 5: Checkpoints con Conector a rewindTimestamp */}
+            {/* Pista 5: Animaciones 3D (GLTF) */}
+            <Box sx={{ height: 28, borderBottom: '1px solid rgba(255,255,255,0.06)', position: 'relative' }}>
+                {lesson?.timeline?.events?.filter((e: any) => e.type === 'model_animation').map((evt: any) => {
+                    const left = evt.timestamp * zoomLevel;
+                    const width = Math.max(24, (evt.payload?.duration || 5) * zoomLevel);
+                    const isSelected = selectedEventId === evt.id;
+
+                    return (
+                        <Box
+                            key={evt.id}
+                            onClick={(e) => { e.stopPropagation(); onSelectEvent(evt.id); }}
+                            sx={{
+                                position: 'absolute',
+                                left,
+                                width,
+                                height: 20,
+                                top: 4,
+                                bgcolor: isSelected ? 'info.main' : 'rgba(56, 189, 248, 0.35)',
+                                border: '1px solid #38bdf8',
+                                borderRadius: '3px',
+                                px: 0.5,
+                                display: 'flex',
+                                alignItems: 'center',
+                                overflow: 'hidden',
+                                cursor: 'pointer',
+                            }}
+                        >
+                            <Typography variant="caption" noWrap sx={{ fontSize: '0.6rem', color: '#fff' }}>
+                                {evt.payload?.clipName || 'Anim 3D'}
+                            </Typography>
+                        </Box>
+                    );
+                })}
+            </Box>
+
+            {/* Pista 6: Checkpoints con Conector a rewindTimestamp */}
             <Box sx={{ height: 28, position: 'relative' }}>
                 {lesson?.timeline?.checkpoints?.map((chk: any) => {
                     const left = chk.timestamp * zoomLevel;

@@ -10,6 +10,7 @@ use App\Rules\IlpkgManifestValidator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class LessonPackageReleaseController extends Controller
 {
@@ -23,16 +24,31 @@ class LessonPackageReleaseController extends Controller
         $request->validate([
             'version'           => ['required', 'string'],
             'checksum'          => ['required', 'string', 'size:64'],
-            'manifest'          => ['required', 'array'],
-            'lesson'            => ['required', 'array'],
+            'manifest'          => ['required'],
+            'lesson'            => ['required'],
             'package_path'      => ['nullable', 'string'],
+            'package_file'      => ['nullable', 'file', 'max:512000'],
             'change_summary'    => ['nullable', 'string'],
         ]);
 
-        // Validar integridad del esquema manifest
-        IlpkgManifestValidator::validate($request->input('manifest'));
+        $manifestData = is_string($request->input('manifest'))
+            ? json_decode($request->input('manifest'), true)
+            : $request->input('manifest');
+        $lessonData = is_string($request->input('lesson'))
+            ? json_decode($request->input('lesson'), true)
+            : $request->input('lesson');
 
-        $release = DB::transaction(function () use ($request, $lesson) {
+        // Validar integridad del esquema manifest
+        IlpkgManifestValidator::validate($manifestData);
+
+        $storedPackagePath = $request->input('package_path');
+        if ($request->hasFile('package_file')) {
+            $file = $request->file('package_file');
+            $filename = "{$lesson->slug}_v{$request->input('version')}.ilpkg";
+            $storedPackagePath = Storage::disk('public')->putFileAs('packages', $file, $filename);
+        }
+
+        $release = DB::transaction(function () use ($request, $lesson, $manifestData, $lessonData, $storedPackagePath) {
             // 1. Marcar release anterior activo como obsoleto (deprecated)
             LessonPackageRelease::where('interactive_lesson_id', $lesson->id)
                 ->where('status', 'active')
@@ -43,9 +59,9 @@ class LessonPackageReleaseController extends Controller
                 'interactive_lesson_id' => $lesson->id,
                 'version'               => $request->input('version'),
                 'checksum'              => $request->input('checksum'),
-                'package_path'          => $request->input('package_path'),
-                'manifest_snapshot'     => $request->input('manifest'),
-                'lesson_snapshot'       => $request->input('lesson'),
+                'package_path'          => $storedPackagePath,
+                'manifest_snapshot'     => $manifestData,
+                'lesson_snapshot'       => $lessonData,
                 'status'                => 'active',
                 'change_summary'        => $request->input('change_summary', 'Nueva versión publicada'),
             ]);

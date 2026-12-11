@@ -2,38 +2,55 @@ import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import { IlpkgManifest } from '../types/ilpkg-manifest';
 import { IlpkgLesson } from '../types/ilpkg-lesson';
+import { AudioClipItem, SlideAssetEntry } from '../Stores/useStudioStore';
 
 export interface ExtractedPackage {
     manifest: IlpkgManifest;
     lesson: IlpkgLesson;
     audioBlobUrl: string;
+    audioBlob: Blob;
     modelBlobUrl: string;
+    modelBlob: Blob | null;
     slideBlobUrls: Record<string, string>;
+    slideAssets: Record<string, SlideAssetEntry>;
+    audioClips: AudioClipItem[];
+}
+
+export interface BuildPackageOptions {
+    manifest: IlpkgManifest;
+    lesson: IlpkgLesson;
+    audioBlob: Blob;
+    modelBlob: Blob | null;
+    audioClips?: AudioClipItem[];
+    slideAssets?: Record<string, SlideAssetEntry>;
+    thumbBlob?: Blob;
+}
+
+async function computeSha256Hex(blob: Blob): Promise<string> {
+    if (typeof crypto !== 'undefined' && crypto.subtle && typeof blob.arrayBuffer === 'function') {
+        const buffer = await blob.arrayBuffer();
+        const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+        const hashArray = Array.from(new Uint8Array(hashBuffer));
+        return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    return '0'.repeat(64);
 }
 
 export class IlpkgPacker {
-    /**
-     * Libera URLs de objetos creadas previamente para prevenir fugas de memoria
-     */
     public static revokeObjectUrl(url?: string | null): void {
         if (url && url.startsWith('blob:')) {
             URL.revokeObjectURL(url);
         }
     }
 
-    /**
-     * Libera todos los ObjectURLs asociados a un paquete extraído
-     */
     public static revokePackage(pkg?: ExtractedPackage | null): void {
         if (!pkg) return;
         this.revokeObjectUrl(pkg.audioBlobUrl);
         this.revokeObjectUrl(pkg.modelBlobUrl);
         Object.values(pkg.slideBlobUrls).forEach((url) => this.revokeObjectUrl(url));
+        pkg.audioClips.forEach((c) => this.revokeObjectUrl(c.url));
     }
 
-    /**
-     * Carga el paquete demo oficial verificando status HTTP
-     */
     public static async loadDefaultDemo(): Promise<ExtractedPackage | null> {
         try {
             const res = await fetch('/demo.ilpkg');
@@ -47,57 +64,82 @@ export class IlpkgPacker {
     }
 
     /**
-     * Compila y descarga un paquete .ilpkg directamente en el cliente
+     * Compila el paquete .ilpkg completo en memoria y calcula su SHA-256.
      */
-    public static async buildAndDownload(
-        manifest: IlpkgManifest,
-        lesson: IlpkgLesson,
-        audioBlob: Blob,
-        modelBlob: Blob,
-        slideFiles: Record<string, Blob> = {},
-        thumbBlob?: Blob
-    ): Promise<void> {
+    public static async buildPackageBlob(
+        opts: BuildPackageOptions
+    ): Promise<{ blob: Blob; checksumHex: string }> {
         const zip = new JSZip();
+        const { manifest, lesson, audioBlob, modelBlob, audioClips = [], slideAssets = {}, thumbBlob } = opts;
 
-        // 1. Inyectar descriptores JSON oficiales
         zip.file('manifest.json', JSON.stringify(manifest, null, 2));
         zip.file('lesson.json', JSON.stringify(lesson, null, 2));
 
-        // 2. Inyectar activos binarios
         const audioPath = manifest.assets.masterAudio.path || 'audio/narration.wav';
-        const modelPath = manifest.assets.models3D[0]?.path || 'models/anatomy.glb';
-
         zip.file(audioPath, audioBlob);
-        zip.file(modelPath, modelBlob);
 
+        for (const clip of audioClips) {
+            zip.file(`audio/clips/${clip.id}.webm`, clip.blob);
+        }
+
+        if (modelBlob) {
+            const modelPath = manifest.assets.models3D[0]?.path || 'models/anatomy.glb';
+            zip.file(modelPath, modelBlob);
+        }
+
+        const thumbPath = manifest.assets.thumbnail || 'thumb.webp';
         if (thumbBlob) {
-            zip.file(manifest.assets.thumbnail || 'thumb.webp', thumbBlob);
+            zip.file(thumbPath, thumbBlob);
+        } else {
+            zip.file(thumbPath, new Blob([''], { type: 'image/webp' }));
         }
 
-        // 3. Inyectar diapositivas
-        for (const [filename, blob] of Object.entries(slideFiles)) {
-            zip.file(`slides/${filename}`, blob);
+        for (const asset of Object.values(slideAssets)) {
+            const path = asset.path.startsWith('slides/') ? asset.path : `slides/${asset.path}`;
+            zip.file(path, asset.blob);
         }
 
-        // 4. Generar compresión Deflate
         const zipBlob = await zip.generateAsync({
             type: 'blob',
             compression: 'DEFLATE',
             compressionOptions: { level: 6 },
         });
 
-        // 5. Descargar archivo
-        const slug = manifest.metadata.slug || 'leccion_interactiva';
-        saveAs(zipBlob, `${slug}.ilpkg`);
+        const checksumHex = await computeSha256Hex(zipBlob);
+        return { blob: zipBlob, checksumHex };
     }
 
     /**
-     * Descomprime un paquete .ilpkg y genera ObjectURLs locales para el editor
+     * Compila y descarga un paquete .ilpkg directamente en el navegador.
+     */
+    public static async buildAndDownload(
+        manifest: IlpkgManifest,
+        lesson: IlpkgLesson,
+        audioBlob: Blob,
+        modelBlob: Blob | null,
+        slideAssets: Record<string, SlideAssetEntry> = {},
+        audioClips: AudioClipItem[] = [],
+        thumbBlob?: Blob
+    ): Promise<void> {
+        const { blob } = await this.buildPackageBlob({
+            manifest,
+            lesson,
+            audioBlob,
+            modelBlob,
+            slideAssets,
+            audioClips,
+            thumbBlob,
+        });
+        const slug = manifest.metadata.slug || 'leccion_interactiva';
+        saveAs(blob, `${slug}.ilpkg`);
+    }
+
+    /**
+     * Descomprime un paquete .ilpkg y reconstruye blobs y metadatos editables.
      */
     public static async extractPackage(file: File | Blob): Promise<ExtractedPackage> {
         const zip = await JSZip.loadAsync(file);
 
-        // 1. Leer y parsear descriptores en paralelo
         const manifestFile = zip.file('manifest.json');
         const lessonFile = zip.file('lesson.json');
 
@@ -107,13 +149,12 @@ export class IlpkgPacker {
 
         const [manifestText, lessonText] = await Promise.all([
             manifestFile.async('string'),
-            lessonFile.async('string')
+            lessonFile.async('string'),
         ]);
 
         const manifest: IlpkgManifest = JSON.parse(manifestText);
         const lesson: IlpkgLesson = JSON.parse(lessonText);
 
-        // 2. Extraer audio y modelo 3D en paralelo
         const audioPath = manifest.assets.masterAudio.path;
         const audioEntry = zip.file(audioPath);
         if (!audioEntry) {
@@ -121,44 +162,74 @@ export class IlpkgPacker {
         }
 
         const modelPath = manifest.assets.models3D[0]?.path;
-        const modelEntry = zip.file(modelPath);
-        if (!modelEntry) {
-            throw new Error(`Modelo 3D no encontrado en la ruta: ${modelPath}`);
-        }
+        const modelEntry = modelPath ? zip.file(modelPath) : null;
 
         const [audioBlob, modelBlob] = await Promise.all([
             audioEntry.async('blob'),
-            modelEntry.async('blob')
+            modelEntry ? modelEntry.async('blob') : Promise.resolve(null),
         ]);
 
         // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke
         const audioBlobUrl = URL.createObjectURL(audioBlob);
         // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke
-        const modelBlobUrl = URL.createObjectURL(modelBlob);
+        const modelBlobUrl = modelBlob ? URL.createObjectURL(modelBlob) : '';
 
-        // 3. Extraer diapositivas en paralelo
         const slideBlobUrls: Record<string, string> = {};
+        const slideAssets: Record<string, SlideAssetEntry> = {};
+
         const slidePromises = (manifest.assets.staticSlides || []).map(async (slide) => {
             const entry = zip.file(slide.path);
             if (!entry) return null;
             const b = await entry.async('blob');
             // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke
-            return { id: slide.id, url: URL.createObjectURL(b) };
+            const url = URL.createObjectURL(b);
+            const entryObj: SlideAssetEntry = {
+                id: slide.id,
+                title: slide.title || slide.id,
+                path: slide.path,
+                mimeType: slide.mimeType || 'image/webp',
+                mediaType: slide.mediaType || (slide.mimeType?.startsWith('video/') ? 'video_loop' : slide.mimeType?.includes('svg') ? 'animated_svg' : 'image'),
+                blob: b,
+                url,
+                width: slide.dimensions?.width,
+                height: slide.dimensions?.height,
+            };
+            return entryObj;
         });
 
         const extractedSlides = await Promise.all(slidePromises);
         extractedSlides.forEach((item) => {
             if (item) {
                 slideBlobUrls[item.id] = item.url;
+                slideAssets[item.id] = item;
             }
         });
+
+        const audioClips: AudioClipItem[] = [];
+        for (const clipMeta of manifest.assets.audioClips || []) {
+            const entry = zip.file(clipMeta.path);
+            if (!entry) continue;
+            const clipBlob = await entry.async('blob');
+            // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke
+            audioClips.push({
+                id: clipMeta.id,
+                title: clipMeta.title,
+                blob: clipBlob,
+                url: URL.createObjectURL(clipBlob),
+                duration: clipMeta.duration,
+            });
+        }
 
         return {
             manifest,
             lesson,
             audioBlobUrl,
+            audioBlob,
             modelBlobUrl,
+            modelBlob,
             slideBlobUrls,
+            slideAssets,
+            audioClips,
         };
     }
 }

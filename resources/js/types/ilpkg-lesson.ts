@@ -3,6 +3,7 @@ export type TimelineEventType =
     | 'mesh_opacity' 
     | 'mesh_visibility' 
     | 'mesh_highlight' 
+    | 'model_animation'
     | 'slide_display' 
     | 'slide_dismiss';
 
@@ -49,9 +50,24 @@ export interface MeshHighlightPayload {
     duration?: number;
 }
 
+export type SlideTransitionType = 'crossfade' | 'slide_left' | 'zoom_dissolve';
+export type SlideLayoutPosition = 'pip_bottom_right' | 'pip_bottom_left' | 'side_panel_right' | 'full_screen';
+
 export interface SlideDisplayPayload {
     slideId: string;
+    mediaType?: 'image' | 'video_loop' | 'animated_svg';
+    url?: string;
+    title?: string;
+    layout?: SlideLayoutPosition;
+    transition?: SlideTransitionType;
     position?: 'overlay_left' | 'overlay_right' | 'pip' | 'fullscreen';
+    duration?: number;
+}
+
+export interface ModelAnimationPayload {
+    clipName: string;
+    loop: boolean;
+    speed?: number;
     duration?: number;
 }
 

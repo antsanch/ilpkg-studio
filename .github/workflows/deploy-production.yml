@@ -1,0 +1,112 @@
+name: Desplegar ILPKG Studio (Hostgator SSH)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Compilar Frontend & Desplegar a Hostgator
+    runs-on: ubuntu-latest
+    steps:
+    - name: 📥 Obtener el código
+      uses: actions/checkout@v4
+
+    # 1. Configurar PHP con caché nativa de Composer
+    - name: 🐘 Configurar PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: '8.4'
+        tools: composer:v2
+        coverage: none
+
+    - name: 📦 Instalar dependencias locales de PHP (para Vite/Artisan)
+      run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist --ignore-platform-reqs
+
+    # 2. Configurar Node.js con caché nativa de npm, verificar y compilar
+    - name: 🟢 Configurar Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+
+    - name: ⚡ Verificar y Compilar Assets de Frontend (tsc + vitest + vite build)
+      run: |
+        npm ci --prefer-offline --no-audit --no-fund
+        npx tsc --noEmit
+        npx vitest run
+        npm run build
+
+    # 3. Sincronizar archivos a Hostgator vía SCP (Excluyendo desarrollo, docs y secretos)
+    - name: 🚀 Sincronizar archivos vía SCP
+      uses: appleboy/scp-action@v0.1.7
+      with:
+        host: ${{ secrets.SSH_HOST }}
+        username: ${{ secrets.SSH_USER }}
+        key: ${{ secrets.SSH_PRIVATE_KEY }}
+        port: 2222
+        source: "./*,.htaccess,.user.ini,!.git,!.github,!.agent,!.env*,!AGENTS.md,!CLAUDE.md,!GEMINI.md,!node_modules,!vendor,!tests,!storage,!logs,!*.zip,!README.md,!package*.json,!vite.config.ts,!tsconfig.json,!.phpunit.result.cache,!.mcp.json,!.boost.json,!docs,!.idea,!.vscode"
+        target: "/home/drtechso/public_html/asu.mx/ilpstudio/"
+
+    # 4. Ejecutar Composer y Artisan en Producción
+    - name: ⚙️ Ejecutar Composer y Artisan en Hostgator
+      uses: appleboy/ssh-action@v1.0.3
+      with:
+        host: ${{ secrets.SSH_HOST }}
+        username: ${{ secrets.SSH_USER }}
+        key: ${{ secrets.SSH_PRIVATE_KEY }}
+        port: 2222
+        script: |
+          mkdir -p /home/drtechso/public_html/asu.mx/ilpstudio
+          cd /home/drtechso/public_html/asu.mx/ilpstudio
+
+          PHP_BIN="/opt/cpanel/ea-php84/root/usr/bin/php"
+
+          # Modo mantenimiento breve durante el despliegue
+          $PHP_BIN artisan down --retry=60 || true
+
+          # Estructura básica de carpetas y permisos (incluye packages, slides y temp)
+          mkdir -p storage/app/public/packages storage/app/public/slides storage/app/temp storage/framework/{cache,sessions,views} storage/logs
+          chmod -R 775 storage bootstrap/cache
+
+          # Localizar Composer
+          COMPOSER_BIN=""
+          if command -v composer >/dev/null 2>&1; then
+            COMPOSER_BIN=$(command -v composer)
+          elif [ -f /usr/local/bin/composer ]; then
+            COMPOSER_BIN="/usr/local/bin/composer"
+          elif [ -f /opt/cpanel/composer/bin/composer ]; then
+            COMPOSER_BIN="/opt/cpanel/composer/bin/composer"
+          elif [ -f composer.phar ]; then
+            COMPOSER_BIN="composer.phar"
+          else
+            echo "Descargando composer.phar..."
+            $PHP_BIN -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
+            $PHP_BIN composer-setup.php --quiet
+            $PHP_BIN -r "unlink('composer-setup.php');"
+            COMPOSER_BIN="composer.phar"
+          fi
+
+          echo "Ejecutando composer install..."
+          $PHP_BIN -d memory_limit=512M $COMPOSER_BIN install --optimize-autoloader --classmap-authoritative --no-dev --no-interaction
+
+          # Enlace simbólico de storage
+          $PHP_BIN artisan storage:link || true
+
+          # Migraciones y seeders idempotentes de ILPKG Studio
+          $PHP_BIN artisan migrate --force
+          $PHP_BIN artisan db:seed --class=RolesAndPermissionsSeeder --force
+          $PHP_BIN artisan db:seed --force
+
+          # Optimización completa (config, routes, views, events)
+          $PHP_BIN artisan optimize:clear
+          $PHP_BIN artisan optimize
+
+          # Reactivar la aplicación
+          $PHP_BIN artisan up

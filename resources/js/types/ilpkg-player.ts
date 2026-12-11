@@ -1,5 +1,6 @@
 import { IlpkgLesson } from './ilpkg-lesson';
 import { IlpkgManifest } from './ilpkg-manifest';
+import { SlideAssetEntry } from '../Stores/useStudioStore';
 
 export type ReleaseLifecycleStatus = 'active' | 'deprecated' | 'archived';
 
@@ -36,6 +37,9 @@ export interface PlayerProps {
         status: ReleaseLifecycleStatus;
         has3dAssets: boolean;
         packagePath?: string;
+        audioUrl?: string;
+        modelUrl?: string;
+        slideAssets?: Record<string, SlideAssetEntry>;
         manifest: IlpkgManifest;
         lessonData: IlpkgLesson;
     };

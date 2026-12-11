@@ -3,6 +3,7 @@
 use App\Http\Controllers\LessonController;
 use App\Http\Controllers\LessonPackageReleaseController;
 use App\Http\Controllers\LessonVersioningAndShareController;
+use App\Http\Controllers\MediaAssetController;
 use App\Http\Controllers\StudioController;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +27,12 @@ Route::prefix('api/lessons')->group(function () {
     Route::get('/{lesson}', [LessonController::class, 'show'])->name('api.lessons.show');
     Route::put('/{lesson}', [LessonController::class, 'update'])->name('api.lessons.update');
     Route::delete('/{lesson}', [LessonController::class, 'destroy'])->name('api.lessons.destroy');
+});
+
+// Rutas de Conversión y Capacidades Multimedia
+Route::prefix('api/media')->group(function () {
+    Route::get('/capabilities', [MediaAssetController::class, 'capabilities'])->name('api.media.capabilities');
+    Route::post('/convert-presentation', [MediaAssetController::class, 'convertPresentation'])->name('api.media.convert');
 });
 
 // Rutas de Releases y Evaluación de Checkpoints

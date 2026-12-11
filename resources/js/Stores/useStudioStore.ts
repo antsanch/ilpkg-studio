@@ -1,11 +1,50 @@
 import { create } from 'zustand';
-import { IlpkgManifest } from '../types/ilpkg-manifest';
+import { IlpkgManifest, SlideMediaType } from '../types/ilpkg-manifest';
 import { 
     IlpkgLesson, 
     TimelineEvent, 
     LessonCheckpoint, 
-    EasingType 
+    EasingType,
+    SlideLayoutPosition,
+    SlideTransitionType
 } from '../types/ilpkg-lesson';
+
+export interface AudioClipItem {
+    id: string;
+    title: string;
+    blob: Blob;
+    url: string;
+    duration: number;
+}
+
+export interface SlideAssetEntry {
+    id: string;
+    title: string;
+    path: string;
+    mimeType: string;
+    mediaType: SlideMediaType;
+    blob: Blob;
+    url: string;
+    width?: number;
+    height?: number;
+}
+
+export interface NewProjectOptions {
+    title: string;
+    slug?: string;
+    discipline?: string;
+    authorName?: string;
+    description?: string;
+    durationSeconds?: number;
+}
+
+export interface PackageExtras {
+    audioClips?: AudioClipItem[];
+    masterAudioBlob?: Blob | null;
+    modelFileBlob?: Blob | null;
+    modelAnimations?: string[];
+    slideAssets?: Record<string, SlideAssetEntry>;
+}
 
 export interface MeshVisualState {
     visible: boolean;
@@ -29,7 +68,12 @@ export interface StudioState {
     manifest: IlpkgManifest | null;
     lesson: IlpkgLesson | null;
     audioBlobUrl: string | null;
+    masterAudioBlob: Blob | null;
+    audioClips: AudioClipItem[];
     modelBlobUrl: string | null;
+    modelFileBlob: Blob | null;
+    modelAnimations: string[];
+    slideAssets: Record<string, SlideAssetEntry>;
     isDirty: boolean;
 
     // 2. Reloj Maestro de Audio y Transporte
@@ -63,13 +107,23 @@ export interface StudioState {
         manifest: IlpkgManifest, 
         lesson: IlpkgLesson, 
         audioUrl?: string, 
-        modelUrl?: string
+        modelUrl?: string,
+        extras?: PackageExtras
     ) => void;
-    createNewProject: (title?: string) => void;
+    createNewProject: (titleOrOptions?: string | NewProjectOptions) => void;
     closeProject: () => void;
     setManifest: (manifest: IlpkgManifest) => void;
     setLesson: (lesson: IlpkgLesson) => void;
     setIsDirty: (dirty: boolean) => void;
+
+    // Acciones de Activos Multimedia y 3D
+    setMasterAudio: (blob: Blob | null, url: string | null, durationSeconds?: number, clips?: AudioClipItem[]) => void;
+    setAudioClips: (clips: AudioClipItem[]) => void;
+    setModelAsset: (blob: Blob | null, url: string | null, structures?: string[], animations?: string[]) => void;
+    addSlideAssets: (items: SlideAssetEntry[]) => void;
+    removeSlideAsset: (id: string) => void;
+    insertSlideEvent: (slideId: string, duration?: number, layout?: SlideLayoutPosition, transition?: SlideTransitionType) => void;
+    insertAnimationEvent: (clipName: string, duration?: number, loop?: boolean) => void;
 
     // Acciones de Transporte
     setCurrentTime: (time: number) => void;
@@ -121,7 +175,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     manifest: null,
     lesson: null,
     audioBlobUrl: null,
+    masterAudioBlob: null,
+    audioClips: [],
     modelBlobUrl: null,
+    modelFileBlob: null,
+    modelAnimations: [],
+    slideAssets: {},
     isDirty: false,
 
     currentTime: 0.0,
@@ -149,7 +208,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     undoStack: [],
     redoStack: [],
 
-    loadPackageData: (manifest, lesson, audioUrl, modelUrl) => {
+    loadPackageData: (manifest, lesson, audioUrl, modelUrl, extras) => {
         const initialMeshStates: Record<string, MeshVisualState> = {};
         const structures = manifest.assets.models3D[0]?.structures || [];
 
@@ -164,7 +223,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             manifest,
             lesson,
             audioBlobUrl: audioUrl || null,
+            masterAudioBlob: extras?.masterAudioBlob || null,
+            audioClips: extras?.audioClips || [],
             modelBlobUrl: modelUrl || null,
+            modelFileBlob: extras?.modelFileBlob || null,
+            modelAnimations: extras?.modelAnimations || manifest.assets.models3D[0]?.animations || [],
+            slideAssets: extras?.slideAssets || {},
             duration: lesson.timeline.duration || manifest.pedagogy.estimatedDurationSeconds || 120.0,
             loadedStructures: structures,
             meshStates: initialMeshStates,
@@ -179,30 +243,42 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         });
     },
 
-    createNewProject: (title = 'Nueva Lección Anatómica') => {
-        const { audioBlobUrl, modelBlobUrl } = get();
+    createNewProject: (titleOrOptions = 'Nueva Lección Anatómica') => {
+        const { audioBlobUrl, modelBlobUrl, audioClips, slideAssets } = get();
         if (audioBlobUrl) {
             try { URL.revokeObjectURL(audioBlobUrl); } catch (_) {}
         }
         if (modelBlobUrl) {
             try { URL.revokeObjectURL(modelBlobUrl); } catch (_) {}
         }
+        audioClips.forEach((c) => {
+            try { URL.revokeObjectURL(c.url); } catch (_) {}
+        });
+        Object.values(slideAssets).forEach((s) => {
+            try { URL.revokeObjectURL(s.url); } catch (_) {}
+        });
+
+        const opts: NewProjectOptions = typeof titleOrOptions === 'string'
+            ? { title: titleOrOptions }
+            : titleOrOptions;
+        const duration = opts.durationSeconds || 60.0;
 
         const newManifest: IlpkgManifest = {
             formatVersion: '1.0.0',
             packageId: 'pkg_' + (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now()),
             metadata: {
-                title,
-                slug: 'nueva-leccion-' + Date.now().toString(36),
-                authors: [{ name: 'Autor Clínico', role: 'Especialista' }],
-                discipline: 'Anatomía Humana',
+                title: opts.title,
+                slug: opts.slug || ('nueva-leccion-' + Date.now().toString(36)),
+                description: opts.description || '',
+                authors: [{ name: opts.authorName || 'Autor Clínico', role: 'Especialista' }],
+                discipline: opts.discipline || 'Anatomía Humana',
                 language: 'es-MX',
                 license: 'CC-BY-NC-SA-4.0',
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
             },
             pedagogy: {
-                estimatedDurationSeconds: 60.0,
+                estimatedDurationSeconds: duration,
                 passingScore: 80,
                 totalCheckpoints: 0,
                 maxAttemptsAllowed: 0,
@@ -220,9 +296,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
                 masterAudio: {
                     path: 'audio/narration.wav',
                     mimeType: 'audio/wav',
-                    duration: 60.0,
-                    sampleRate: 44100,
+                    duration,
+                    sampleRate: 48000,
                 },
+                audioClips: [],
                 models3D: [],
                 staticSlides: [],
             },
@@ -231,7 +308,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         const newLesson: IlpkgLesson = {
             version: '1.0.0',
             timeline: {
-                duration: 60.0,
+                duration,
                 events: [],
                 checkpoints: [],
             },
@@ -241,8 +318,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             manifest: newManifest,
             lesson: newLesson,
             audioBlobUrl: null,
+            masterAudioBlob: null,
+            audioClips: [],
             modelBlobUrl: null,
-            duration: 60.0,
+            modelFileBlob: null,
+            modelAnimations: [],
+            slideAssets: {},
+            duration,
             loadedStructures: [],
             meshStates: {},
             currentTime: 0.0,
@@ -257,19 +339,30 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     },
 
     closeProject: () => {
-        const { audioBlobUrl, modelBlobUrl } = get();
+        const { audioBlobUrl, modelBlobUrl, audioClips, slideAssets } = get();
         if (audioBlobUrl) {
             try { URL.revokeObjectURL(audioBlobUrl); } catch (_) {}
         }
         if (modelBlobUrl) {
             try { URL.revokeObjectURL(modelBlobUrl); } catch (_) {}
         }
+        audioClips.forEach((c) => {
+            try { URL.revokeObjectURL(c.url); } catch (_) {}
+        });
+        Object.values(slideAssets).forEach((s) => {
+            try { URL.revokeObjectURL(s.url); } catch (_) {}
+        });
 
         set({
             manifest: null,
             lesson: null,
             audioBlobUrl: null,
+            masterAudioBlob: null,
+            audioClips: [],
             modelBlobUrl: null,
+            modelFileBlob: null,
+            modelAnimations: [],
+            slideAssets: {},
             duration: 60.0,
             loadedStructures: [],
             meshStates: {},
@@ -287,6 +380,185 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     setManifest: (manifest) => set({ manifest, isDirty: true }),
     setLesson: (lesson) => set({ lesson, isDirty: true }),
     setIsDirty: (isDirty) => set({ isDirty }),
+
+    setMasterAudio: (blob, url, durationSeconds, clips) => {
+        const { audioBlobUrl, manifest, lesson, duration: prevDuration } = get();
+        if (audioBlobUrl && audioBlobUrl !== url) {
+            try { URL.revokeObjectURL(audioBlobUrl); } catch (_) {}
+        }
+        const nextDuration = durationSeconds && durationSeconds > 0 ? durationSeconds : prevDuration;
+        let offset = 0;
+        const clipAssets = clips?.map((c, idx) => {
+            const item = {
+                id: c.id,
+                title: c.title,
+                path: `audio/clips/${c.id}.webm`,
+                startTime: Number(offset.toFixed(2)),
+                duration: Number(c.duration.toFixed(2)),
+                order: idx,
+            };
+            offset += c.duration;
+            return item;
+        });
+
+        set({
+            masterAudioBlob: blob,
+            audioBlobUrl: url,
+            duration: nextDuration,
+            ...(clips ? { audioClips: clips } : {}),
+            manifest: manifest
+                ? {
+                      ...manifest,
+                      pedagogy: { ...manifest.pedagogy, estimatedDurationSeconds: nextDuration },
+                      assets: {
+                          ...manifest.assets,
+                          masterAudio: {
+                              ...manifest.assets.masterAudio,
+                              path: blob?.type.includes('webm') ? 'audio/narration.webm' : 'audio/narration.wav',
+                              mimeType: blob?.type || 'audio/wav',
+                              duration: nextDuration,
+                          },
+                          ...(clipAssets ? { audioClips: clipAssets } : {}),
+                      },
+                  }
+                : null,
+            lesson: lesson
+                ? {
+                      ...lesson,
+                      timeline: { ...lesson.timeline, duration: nextDuration },
+                  }
+                : null,
+            isDirty: true,
+        });
+    },
+
+    setAudioClips: (audioClips) => set({ audioClips, isDirty: true }),
+
+    setModelAsset: (blob, url, structures = [], animations = []) => {
+        const { modelBlobUrl, manifest } = get();
+        if (modelBlobUrl && modelBlobUrl !== url) {
+            try { URL.revokeObjectURL(modelBlobUrl); } catch (_) {}
+        }
+        const nextMeshStates: Record<string, MeshVisualState> = {};
+        structures.forEach((name) => {
+            nextMeshStates[name] = { visible: true, opacity: 1.0 };
+        });
+
+        set({
+            modelFileBlob: blob,
+            modelBlobUrl: url,
+            loadedStructures: structures,
+            modelAnimations: animations,
+            meshStates: nextMeshStates,
+            manifest: manifest
+                ? {
+                      ...manifest,
+                      assets: {
+                          ...manifest.assets,
+                          models3D: [
+                              {
+                                  id: 'main_model',
+                                  path: 'models/anatomy.glb',
+                                  format: 'gltf-binary',
+                                  dracoCompressed: false,
+                                  structures,
+                                  animations,
+                              },
+                          ],
+                      },
+                  }
+                : null,
+            isDirty: true,
+        });
+    },
+
+    addSlideAssets: (items) => {
+        const { slideAssets, manifest } = get();
+        const nextSlides = { ...slideAssets };
+        items.forEach((item) => {
+            nextSlides[item.id] = item;
+        });
+
+        const staticSlides = Object.values(nextSlides).map((s) => ({
+            id: s.id,
+            path: s.path,
+            mimeType: s.mimeType,
+            mediaType: s.mediaType,
+            title: s.title,
+            dimensions: s.width && s.height ? { width: s.width, height: s.height } : undefined,
+        }));
+
+        set({
+            slideAssets: nextSlides,
+            manifest: manifest
+                ? { ...manifest, assets: { ...manifest.assets, staticSlides } }
+                : null,
+            isDirty: true,
+        });
+    },
+
+    removeSlideAsset: (id) => {
+        const { slideAssets, manifest } = get();
+        const target = slideAssets[id];
+        if (target) {
+            try { URL.revokeObjectURL(target.url); } catch (_) {}
+        }
+        const nextSlides = { ...slideAssets };
+        delete nextSlides[id];
+
+        const staticSlides = Object.values(nextSlides).map((s) => ({
+            id: s.id,
+            path: s.path,
+            mimeType: s.mimeType,
+            mediaType: s.mediaType,
+            title: s.title,
+            dimensions: s.width && s.height ? { width: s.width, height: s.height } : undefined,
+        }));
+
+        set({
+            slideAssets: nextSlides,
+            manifest: manifest
+                ? { ...manifest, assets: { ...manifest.assets, staticSlides } }
+                : null,
+            isDirty: true,
+        });
+    },
+
+    insertSlideEvent: (slideId, duration = 10.0, layout = 'pip_bottom_right', transition = 'crossfade') => {
+        const { slideAssets, currentTime, addTimelineEvent } = get();
+        const asset = slideAssets[slideId];
+        if (!asset) return;
+
+        addTimelineEvent({
+            id: 'evt_slide_' + Date.now(),
+            timestamp: Number(currentTime.toFixed(2)),
+            type: 'slide_display',
+            payload: {
+                slideId: asset.id,
+                mediaType: asset.mediaType,
+                url: asset.path,
+                title: asset.title,
+                layout,
+                transition,
+                duration,
+            },
+        });
+    },
+
+    insertAnimationEvent: (clipName, duration = 5.0, loop = false) => {
+        const { currentTime, addTimelineEvent } = get();
+        addTimelineEvent({
+            id: 'evt_anim_' + Date.now(),
+            timestamp: Number(currentTime.toFixed(2)),
+            type: 'model_animation',
+            payload: {
+                clipName,
+                loop,
+                speed: 1.0,
+                duration,
+            },
+        });
+    },
 
     setCurrentTime: (time) => {
         const duration = get().duration;

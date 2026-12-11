@@ -42,13 +42,27 @@ export interface Model3DAsset {
     dracoCompressed: boolean;
     polyCount?: number;
     structures: string[];
+    animations?: string[];
 }
+
+export type SlideMediaType = 'image' | 'video_loop' | 'animated_svg';
 
 export interface StaticSlideAsset {
     id: string;
     path: string;
     mimeType: string;
+    mediaType?: SlideMediaType;
+    title?: string;
     dimensions?: { width: number; height: number };
+}
+
+export interface AudioClipAsset {
+    id: string;
+    title: string;
+    path: string;
+    startTime: number;
+    duration: number;
+    order: number;
 }
 
 export interface ManifestAssets {
@@ -60,6 +74,7 @@ export interface ManifestAssets {
         duration: number;
         sampleRate: number;
     };
+    audioClips?: AudioClipAsset[];
     models3D: Model3DAsset[];
     staticSlides: StaticSlideAsset[];
 }

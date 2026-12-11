@@ -23,7 +23,8 @@ export default function ILPKGStudio({ initialLesson, userPermissions }: ILPKGStu
         lesson, 
         loadPackageData,
         audioBlobUrl,
-        modelBlobUrl 
+        modelBlobUrl,
+        slideAssets,
     } = useStudioStore();
 
     const hasInitializedRef = useRef(false);
@@ -35,7 +36,12 @@ export default function ILPKGStudio({ initialLesson, userPermissions }: ILPKGStu
             hasInitializedRef.current = true;
             IlpkgPacker.loadDefaultDemo().then((pkg) => {
                 if (isMounted && pkg) {
-                    loadPackageData(pkg.manifest, pkg.lesson, pkg.audioBlobUrl, pkg.modelBlobUrl);
+                    loadPackageData(pkg.manifest, pkg.lesson, pkg.audioBlobUrl, pkg.modelBlobUrl, {
+                        audioClips: pkg.audioClips,
+                        masterAudioBlob: pkg.audioBlob,
+                        modelFileBlob: pkg.modelBlob,
+                        slideAssets: pkg.slideAssets,
+                    });
                 }
             });
         }
@@ -60,7 +66,10 @@ export default function ILPKGStudio({ initialLesson, userPermissions }: ILPKGStu
                 }}
             >
                 {/* [A] Top Bar */}
-                <TopBar />
+                <TopBar
+                    lessonId={initialLesson?.id}
+                    canPublish={!userPermissions || userPermissions.includes('lessons.publish') || userPermissions.includes('lessons.create')}
+                />
 
                 {/* Zona Central: Cuadrantes B, C y D */}
                 <Box
@@ -80,12 +89,15 @@ export default function ILPKGStudio({ initialLesson, userPermissions }: ILPKGStu
                                 slug: manifest.metadata.slug,
                             }}
                             release={{
-                                id: 'rel_demo',
+                                id: initialLesson?.current_release?.id || 'rel_demo',
                                 version: manifest.formatVersion,
                                 status: 'active',
                                 has3dAssets: true,
                                 manifest: manifest,
                                 lessonData: lesson,
+                                audioUrl: audioBlobUrl || undefined,
+                                modelUrl: modelBlobUrl || undefined,
+                                slideAssets: slideAssets,
                             }}
                         />
                     ) : (
